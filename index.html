@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEON RUNNER</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      background: #070b14;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, Tahoma, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .game-wrapper {
+      position: relative;
+      width: min(420px, 94vw);
+      height: min(680px, 88vh);
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      box-shadow: 0 0 40px rgba(34, 211, 238, 0.15);
+      background: radial-gradient(circle at top, #11192c, #070b14);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      font-weight: 700;
+      font-size: 1rem;
+      z-index: 2;
+    }
+
+    .pill {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 6px 14px;
+      border-radius: 999px;
+      color: #22d3ee;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(7, 11, 20, 0.82);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      z-index: 3;
+      transition: opacity 0.25s ease;
+    }
+
+    .overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    h1 {
+      font-size: 2.2rem;
+      letter-spacing: 2px;
+      background: linear-gradient(135deg, #22d3ee, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+    }
+
+    p {
+      color: #94a3b8;
+      font-size: 0.95rem;
+      margin-bottom: 24px;
+      line-height: 1.6;
+    }
+
+    button {
+      background: linear-gradient(135deg, #22d3ee, #6366f1);
+      color: #050a14;
+      border: none;
+      padding: 13px 32px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      border-radius: 14px;
+      cursor: pointer;
+      box-shadow: 0 0 24px rgba(34, 211, 238, 0.4);
+      transition: transform 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    .final-score {
+      font-size: 1.25rem;
+      color: #f8fafc;
+      margin-bottom: 18px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="game-wrapper" id="wrapper">
+    <div class="hud">
+      <div class="pill">امتیاز: <span id="score">0</span></div>
+      <div class="pill">رکورد: <span id="best">0</span></div>
+    </div>
+
+    <div class="overlay" id="menu">
+      <h1>NEON RUNNER</h1>
+      <p>از موانع قرمز جاخالی بده!<br>با کلیدهای چپ/راست یا لمس دو طرف صفحه حرکت کن.</p>
+      <div class="final-score" id="finalScore" style="display: none;"></div>
+      <button id="startBtn">شروع بازی</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('wrapper');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const menu = document.getElementById('menu');
+    const startBtn = document.getElementById('startBtn');
+    const finalScoreEl = document.getElementById('finalScore');
+
+    let bestScore = localStorage.getItem('neon_best') || 0;
+    bestEl.textContent = bestScore;
+
+    function resize() {
+      canvas.width = wrapper.clientWidth;
+      canvas.height = wrapper.clientHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let isRunning = false;
+    let score = 0;
+    let speed = 5;
+    let spawnTimer = 0;
+    let obstacles = [];
+    let particles = [];
+    let keys = { left: false, right: false };
+
+    const player = {
+      w: 36,
+      h: 36,
+      x: 0,
+      y: 0,
+      vx: 0,
+      speed: 7.5
+    };
+
+    function resetGame() {
+      score = 0;
+      speed = 5;
+      spawnTimer = 0;
+      obstacles = [];
+      particles = [];
+      player.x = canvas.width / 2 - player.w / 2;
+      player.y = canvas.height - 90;
+      player.vx = 0;
+      scoreEl.textContent = '0';
+    }
+
+    function spawnObstacle() {
+      const minW = 45;
+      const maxW = canvas.width * 0.42;
+      const w = Math.random() * (maxW - minW) + minW;
+      const x = Math.random() * (canvas.width - w);
+      obstacles.push({ x, y: -30, w, h: 22 });
+    }
+
+    function createExplosion(x, y, color) {
+      for (let i = 0; i < 28; i++) {
+        particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 9,
+          vy: (Math.random() - 0.5) * 9,
+          life: 1,
+          color
+        });
+      }
+    }
+
+    function update() {
+      if (!isRunning) return;
+
+      if (keys.left) player.vx = -player.speed;
+      else if (keys.right) player.vx = player.speed;
+      else player.vx *= 0.8;
+
+      player.x += player.vx;
+      if (player.x < 8) player.x = 8;
+      if (player.x + player.w > canvas.width - 8) player.x = canvas.width - player.w - 8;
+
+      spawnTimer++;
+      const spawnRate = Math.max(22, 52 - Math.floor(score / 8));
+      if (spawnTimer >= spawnRate) {
+        spawnObstacle();
+        spawnTimer = 0;
+      }
+
+      speed = 5 + score * 0.04;
+
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.y += speed;
+
+        if (
+          player.x < obs.x + obs.w - 4 &&
+          player.x + player.w > obs.x + 4 &&
+          player.y < obs.y + obs.h - 4 &&
+          player.y + player.h > obs.y + 4
+        ) {
+          gameOver();
+          return;
+        }
+
+        if (obs.y > canvas.height) {
+          obstacles.splice(i, 1);
+          score++;
+          scoreEl.textContent = score;
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // خطوط شبکه پس‌زمینه
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.06)';
+      ctx.lineWidth = 1;
+      const gridSize = 40;
+      const offset = (Date.now() * speed * 0.05) % gridSize;
+      for (let y = offset; y < canvas.height; y += gridSize) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+
+      // بازیکن
+      if (isRunning) {
+        ctx.save();
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = '#22d3ee';
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.roundRect(player.x, player.y, player.w, player.h, 8);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // موانع
+      obstacles.forEach(obs => {
+        ctx.save();
+        ctx.shadowBlur = 14;
+        ctx.shadowColor = '#f43f5e';
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.roundRect(obs.x, obs.y, obs.w, obs.h, 6);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // ذرات انفجار
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.03;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 5, 5);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function gameOver() {
+      isRunning = false;
+      createExplosion(player.x + player.w / 2, player.y + player.h / 2, '#22d3ee');
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('neon_best', bestScore);
+        bestEl.textContent = bestScore;
+      }
+      finalScoreEl.style.display = 'block';
+      finalScoreEl.textContent = `امتیاز نهایی تو: ${score}`;
+      startBtn.textContent = 'بازی دوباره';
+      menu.classList.remove('hidden');
+    }
+
+    startBtn.addEventListener('click', () => {
+      resetGame();
+      isRunning = true;
+      menu.classList.add('hidden');
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keys.left = true;
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keys.right = true;
+    });
+
+    window.addEventListener('keyup', e => {
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') keys.left = false;
+      if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') keys.right = false;
+    });
+
+    wrapper.addEventListener('touchstart', e => {
+      if (!isRunning) return;
+      const touchX = e.touches[0].clientX - wrapper.getBoundingClientRect().left;
+      if (touchX < wrapper.clientWidth / 2) {
+        keys.left = true;
+        keys.right = false;
+      } else {
+        keys.right = true;
+        keys.left = false;
+      }
+    });
+
+    wrapper.addEventListener('touchend', () => {
+      keys.left = false;
+      keys.right = false;
+    });
+
+    loop();
+  </script>
+</body>
+</html>
